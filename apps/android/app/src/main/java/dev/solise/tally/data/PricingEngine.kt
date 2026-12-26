@@ -42,6 +42,54 @@ class PricingEngine(private val table: PricingTable) {
 
     private val cache = ConcurrentHashMap<String, ModelPricingRates>()
 
+    /** Export direct model pricing catalog matching Windows PricingPage.tsx. */
+    fun catalogItems(): List<PricingCatalogItem> {
+        return table.exact.entries
+            .asSequence()
+            .filter { (key, rates) ->
+                key.isNotBlank() &&
+                    !key.startsWith("_") &&
+                    (rates.input > 0.0 || rates.output > 0.0 || rates.cacheRead > 0.0 || rates.cacheWrite > 0.0)
+            }
+            .map { (model, rates) ->
+                val (provKey, provLabel) = inferModelProvider(model)
+                val displayName = if ('/' in model) model.substringAfterLast('/') else model
+                PricingCatalogItem(
+                    model = model,
+                    displayName = displayName,
+                    providerKey = provKey,
+                    providerLabel = provLabel,
+                    input = rates.input,
+                    output = rates.output,
+                    cacheRead = rates.cacheRead,
+                    cacheWrite = rates.cacheWrite,
+                )
+            }
+            .sortedByDescending { it.input }
+            .toList()
+    }
+
+    private fun inferModelProvider(model: String): Pair<String, String> {
+        val m = model.lowercase(Locale.ROOT)
+        return when {
+            m.startsWith("anthropic/") || "claude" in m -> "claude" to "Anthropic"
+            m.startsWith("openai/") || m.startsWith("gpt") || m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4") || "codex" in m -> "codex" to "OpenAI"
+            m.startsWith("google/") || "gemini" in m -> "gemini" to "Google"
+            m.startsWith("deepseek/") || "deepseek" in m -> "deepseek" to "DeepSeek"
+            m.startsWith("qwen/") || "qwen" in m -> "qwen" to "Qwen"
+            m.startsWith("minimax/") || "minimax" in m -> "minimax" to "MiniMax"
+            m.startsWith("moonshot/") || "kimi" in m || "moonshot" in m -> "kimi" to "Moonshot / Kimi"
+            m.startsWith("zhipu/") || m.startsWith("z-ai/") || "glm" in m -> "zcode" to "Zhipu / GLM"
+            m.startsWith("x-ai/") || "grok" in m -> "grok" to "xAI"
+            m.startsWith("xiaomi/") || "mimo" in m -> "mimo" to "Xiaomi Mimo"
+            m.startsWith("bytedance/") || "doubao" in m || "volcengine" in m -> "volcengine" to "Volcengine"
+            else -> {
+                val prefix = if ('/' in model) model.substringBefore('/') else "other"
+                prefix.lowercase(Locale.ROOT) to prefix.replaceFirstChar { it.titlecase(Locale.ROOT) }
+            }
+        }
+    }
+
     fun lookup(model: String, source: String? = null): ModelPricingRates {
         if (model.isBlank()) return ZERO
         val cacheKey = "${source.orEmpty().lowercase(Locale.ROOT)}|$model"

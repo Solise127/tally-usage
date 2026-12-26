@@ -139,5 +139,21 @@ class TallyCoreTest {
             now = now,
         )
         assertEquals(1000L, onlyASnap.totalTokens)
+        assertEquals(52 * 7, allSnap.heatmapPoints.size)
+        assertEquals(2, allSnap.projectItems.size)
+        assertEquals("tally", allSnap.projectItems.first().project)
+        assertEquals(1, allSnap.projectItems.first().bySource.size)
+
+        val multiFilterSnap = UsageAggregator.aggregate(
+            deviceBuckets = deviceBuckets,
+            selectedDeviceId = null,
+            range = TimeRange.DAYS_7,
+            pricing = samplePricing,
+            selectedSources = setOf("codex"),
+            zone = ZoneOffset.UTC,
+            now = now,
+        )
+        assertEquals(300L, multiFilterSnap.totalTokens)
+        assertEquals(2, samplePricing.catalogItems().size)
     }
 }
