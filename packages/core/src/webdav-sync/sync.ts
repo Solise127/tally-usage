@@ -23,6 +23,7 @@ import {
   webDavRootDir,
   webDavStatePath,
 } from './merge.js';
+import { collectLocalSubscriptionBundle } from './subscriptions.js';
 import type {
   WebDavConfig,
   WebDavConfigView,
@@ -82,6 +83,7 @@ export function emptyWebDavState(): WebDavSyncState {
     lastError: null,
     pushedHashes: {},
     metaPushedHash: null,
+    subscriptionsPushedHash: null,
     pulledHashes: {},
     remoteDevices: {},
   };
@@ -102,6 +104,10 @@ export async function loadWebDavState(dataDir: string): Promise<WebDavSyncState>
           : {},
       metaPushedHash:
         typeof parsed.metaPushedHash === 'string' ? parsed.metaPushedHash : null,
+      subscriptionsPushedHash:
+        typeof parsed.subscriptionsPushedHash === 'string'
+          ? parsed.subscriptionsPushedHash
+          : null,
       pulledHashes:
         parsed.pulledHashes && typeof parsed.pulledHashes === 'object'
           ? parsed.pulledHashes
@@ -189,6 +195,8 @@ export interface SyncWebDavOptions {
   fetchFn?: typeof fetch;
   /** Persist updated lastSyncAt / lastSyncError back into config.json. */
   persistConfig?: boolean;
+  /** Also export sanitized subscription quota snapshots (`subscriptions.json`). Default true. */
+  includeSubscriptions?: boolean;
   onConfigUpdated?: (config: TudConfig) => void;
 }
 
@@ -275,6 +283,41 @@ export async function syncWebDav(
         }
       }
 
+      // 2b. PUSH sanitized subscription quota snapshot (`subscriptions.json`) for mobile companion
+      let subscriptionsSha256: string | null = state.subscriptionsPushedHash ?? null;
+      if (options.includeSubscriptions !== false) {
+        try {
+          const subBundle = await collectLocalSubscriptionBundle(
+            ownDeviceId,
+            cfg.deviceName || config.hostname,
+          );
+          if (subBundle.channels.length > 0) {
+            const stableSubPayload = JSON.stringify({
+              channels: subBundle.channels.map((ch) => ({
+                channelId: ch.channelId,
+                planLabel: ch.planLabel,
+                windows: ch.windows,
+                summaryRows: ch.summaryRows ?? [],
+              })),
+            });
+            const subHash = sha256Hex(stableSubPayload);
+            if (options.force || state.subscriptionsPushedHash !== subHash) {
+              await putWebDavText(
+                cfg,
+                ['devices', ownDeviceId, 'subscriptions.json'],
+                `${JSON.stringify(subBundle, null, 2)}\n`,
+                'application/json; charset=utf-8',
+                fetchFn,
+              );
+              state.subscriptionsPushedHash = subHash;
+            }
+            subscriptionsSha256 = subHash;
+          }
+        } catch {
+          // Non-fatal: usage sync succeeds even when subscription probes fail
+        }
+      }
+
       const ownMeta: WebDavRemoteDeviceMeta = {
         schemaVersion: 1,
         deviceId: ownDeviceId,
@@ -282,11 +325,13 @@ export async function syncWebDav(
         hostname: config.hostname,
         updatedAt: nowIso,
         months: monthMeta,
+        ...(subscriptionsSha256 ? { subscriptionsSha256 } : {}),
       };
       const metaSignature = sha256Hex(
         JSON.stringify({
           deviceName: ownMeta.deviceName,
           hostname: ownMeta.hostname,
+          subscriptionsSha256,
           months: Object.fromEntries(
             Object.entries(monthMeta).map(([m, v]) => [m, v.sha256]),
           ),

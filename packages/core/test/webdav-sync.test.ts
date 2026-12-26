@@ -11,6 +11,7 @@ import {
   createLocalApiApp,
   isTallyLocalOnly,
   maybeUploadAfterSync,
+  normalizeSubscriptionSnapshot,
   parsePropfindXml,
   syncWebDav,
   testWebDavConnection,
@@ -218,13 +219,13 @@ describe('webdav-sync', () => {
       ]);
 
       // 1. Device A pushes its shard
-      const resA1 = await syncWebDav(dirA, cfgA, { fetchFn: server.fetchMock });
+      const resA1 = await syncWebDav(dirA, cfgA, { fetchFn: server.fetchMock, includeSubscriptions: false });
       assert.equal(resA1.ok, true);
       assert.deepEqual(resA1.pushedMonths, ['2026-12']);
       assert.equal(resA1.pulledMonths.length, 0);
 
       // 2. Device B pushes its shard and pulls Device A
-      const resB1 = await syncWebDav(dirB, cfgB, { fetchFn: server.fetchMock });
+      const resB1 = await syncWebDav(dirB, cfgB, { fetchFn: server.fetchMock, includeSubscriptions: false });
       assert.equal(resB1.ok, true);
       assert.deepEqual(resB1.pushedMonths, ['2026-12']);
       assert.deepEqual(resB1.pulledMonths, [{ deviceId: cfgA.deviceId, month: '2026-12' }]);
@@ -232,7 +233,7 @@ describe('webdav-sync', () => {
 
       // 3. Device A syncs again: skips re-pushing unchanged 2026-12, pulls Device B
       const putsBefore = server.getPutCount();
-      const resA2 = await syncWebDav(dirA, cfgA, { fetchFn: server.fetchMock });
+      const resA2 = await syncWebDav(dirA, cfgA, { fetchFn: server.fetchMock, includeSubscriptions: false });
       assert.equal(resA2.ok, true);
       assert.equal(resA2.pushedMonths.length, 0);
       assert.equal(server.getPutCount(), putsBefore);
@@ -298,5 +299,83 @@ describe('webdav-sync', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it('normalizes namedWindow, modelPool, and limitCollection subscription snapshots without credentials', () => {
+    const claude = normalizeSubscriptionSnapshot('claude', 'Claude', {
+      status: 'ready',
+      planLabel: 'Max 20x',
+      fiveHour: { usedPercent: 34.5, resetsAt: 1798260000 },
+      sevenDay: { usedPercent: 18.2, resetsAt: 1798600000 },
+      fetchedAt: 1798250000,
+    });
+    assert.equal(claude.length, 1);
+    assert.equal(claude[0]!.planLabel, 'Max 20x');
+    assert.equal(claude[0]!.windows.length, 2);
+    assert.equal(claude[0]!.windows[0]!.usedPercent, 34.5);
+
+    const antigravity = normalizeSubscriptionSnapshot('antigravity', 'Antigravity', {
+      status: 'ready',
+      planLabel: 'Pro',
+      primaryModels: { usedPercent: 60, resetsAt: 1798270000 },
+      otherModels: { usedPercent: 10, resetsAt: 1798270000 },
+      fetchedAt: 1798250000,
+    });
+    assert.equal(antigravity[0]!.windows.length, 2);
+
+    const trae = normalizeSubscriptionSnapshot('trae-cn', 'Trae 国内版', {
+      status: 'ready',
+      planLabel: 'Pro',
+      limits: [
+        {
+          id: 'cn-0',
+          label: '基础积分',
+          usedPercent: 40,
+          resetsAt: 1799000000,
+          amounts: { used: 240, total: 600, unit: 'credits' },
+        },
+      ],
+      fetchedAt: 1798250000,
+    });
+    assert.equal(trae[0]!.windows[0]!.valueText, '360 / 600 积分');
+
+    const deepseek = normalizeSubscriptionSnapshot('deepseek', 'DeepSeek', {
+      status: 'ready',
+      planLabel: null,
+      limits: [{ currency: 'CNY', granted: 12.5, toppedUp: 50 }],
+      fetchedAt: 1798250000,
+    });
+    assert.equal(deepseek.length, 1);
+    assert.equal(deepseek[0]!.windows.length, 0);
+    assert.deepEqual(deepseek[0]!.summaryRows, [
+      { label: '赠送余额', value: '¥12.50' },
+      { label: '充值余额', value: '¥50.00' },
+    ]);
+
+    const cursor = normalizeSubscriptionSnapshot('cursor', 'Cursor', {
+      status: 'ready',
+      planLabel: 'Pro',
+      cursorModels: { usedPercent: 25, resetsAt: 1798300000 },
+      otherModels: { usedPercent: 5, resetsAt: 1798300000 },
+      fetchedAt: 1798250000,
+    });
+    assert.equal(cursor[0]!.windows.length, 2);
+    assert.equal(cursor[0]!.windows[0]!.label, 'Auto');
+    assert.equal(cursor[0]!.windows[1]!.label, 'API');
+
+    const copilot = normalizeSubscriptionSnapshot('copilot', 'GitHub Copilot', {
+      status: 'ready',
+      planLabel: 'Pro',
+      limits: [
+        { id: 'premium', label: '高级请求', remainingPercent: 80, resetsAt: 1799000000 },
+        { id: 'completions', label: '补全', remainingPercent: 100, unlimited: true, resetsAt: null },
+      ],
+      fetchedAt: 1798250000,
+    });
+    assert.equal(copilot[0]!.windows[0]!.usedPercent, 20);
+    assert.equal(copilot[0]!.windows[1]!.valueText, '无限');
+
+    const notReady = normalizeSubscriptionSnapshot('cursor', 'Cursor', { status: 'not-signed-in' });
+    assert.equal(notReady.length, 0);
   });
 });

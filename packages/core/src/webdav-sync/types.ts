@@ -25,6 +25,39 @@ export interface WebDavRemoteMonthMeta {
   updatedAt: string;
 }
 
+export interface WebDavSubscriptionWindow {
+  id: string;
+  label: string;
+  usedPercent: number;
+  resetsAt: number | null;
+  detail?: string | null;
+  valueText?: string | null;
+  hideProgress?: boolean;
+  resetDisplay?: 'date-time' | 'days-only';
+}
+
+export interface WebDavSubscriptionSummaryRow {
+  label: string;
+  value: string;
+}
+
+export interface WebDavSubscriptionChannel {
+  channelId: string;
+  label: string;
+  planLabel: string | null;
+  fetchedAt: number;
+  windows: WebDavSubscriptionWindow[];
+  summaryRows?: WebDavSubscriptionSummaryRow[];
+}
+
+export interface WebDavSubscriptionBundle {
+  schemaVersion: 1;
+  deviceId: string;
+  deviceName: string;
+  updatedAt: string;
+  channels: WebDavSubscriptionChannel[];
+}
+
 export interface WebDavRemoteDeviceMeta {
   schemaVersion: 1;
   deviceId: string;
@@ -32,6 +65,7 @@ export interface WebDavRemoteDeviceMeta {
   hostname: string;
   updatedAt: string;
   months: Record<string, WebDavRemoteMonthMeta>;
+  subscriptionsSha256?: string | null;
 }
 
 export interface WebDavRemoteDeviceSummary {
@@ -49,6 +83,7 @@ export interface WebDavSyncState {
   lastError: string | null;
   pushedHashes: Record<string, string>;
   metaPushedHash?: string | null;
+  subscriptionsPushedHash?: string | null;
   pulledHashes: Record<string, Record<string, string>>;
   remoteDevices: Record<string, WebDavRemoteDeviceSummary>;
 }
