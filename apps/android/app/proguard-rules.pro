@@ -1,0 +1,4 @@
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-keep class dev.solise.tally.data.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**

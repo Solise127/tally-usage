@@ -52,6 +52,7 @@
 前往 [Releases](https://github.com/Solise127/tally-usage/releases) 下载对应平台安装包：
 
 - **Windows (x64)**：`Tally_*_x64-setup.exe`
+- **Android (8.0+)**：`Tally_*_android.apk`（原生 Kotlin + Jetpack Compose 只读看板，直连同一 WebDAV 目录，支持离线缓存、设备筛选、趋势图、热力图与 Tally 小票）
 
 > [!NOTE]
 > Tally 与原版共用 `~/.ai-usage/` 数据目录，已有历史统计会自动保留；安装并启动 Tally 前，请先从系统托盘退出旧版客户端（同一时间仅运行一个桌面端实例）。
@@ -123,6 +124,10 @@ pnpm dev:desktop:tauri
 # 3. 打包 Windows 安装包 (.exe)
 $env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-msvc'
 pnpm build:desktop:tauri
+
+# 4. 打包原生 Android 安装包 (.apk)
+cd apps/android
+.\gradlew.bat assembleRelease
 ```
 
 更多细节与目录清单见 [TALLY.md](./TALLY.md)。
